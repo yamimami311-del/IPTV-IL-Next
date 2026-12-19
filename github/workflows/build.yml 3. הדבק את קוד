@@ -1,0 +1,26 @@
+name: IPTV IL Next - Repository Check
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Verify repository
+        run: |
+          ls -la
+          test -f README.md
+          echo "Repository check successful"
