@@ -1,0 +1,113 @@
+name: Build IPTV IL Next APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'IPTV-IL-Next-5.0.0-source.zip'
+      - '.github/workflows/build.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env:
+      SOURCE_ZIP: IPTV-IL-Next-5.0.0-source.zip
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 1
+          persist-credentials: false
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+
+      - name: Verify ZIP and create Android project
+        run: |
+          set -euo pipefail
+          echo "61bb8ca9548e82768e265fc726db41fb1f6785b62d07ed7bae10ea7438343080  $SOURCE_ZIP" | sha256sum -c -
+          flutter create --platforms=android --org com.iptvil --project-name next --no-pub app
+          rm -rf app/lib app/test
+          unzip -o "$SOURCE_ZIP" 'lib/*' 'test/*' 'branding/*' pubspec.yaml -d app
+
+      - name: Configure Android TV
+        working-directory: app
+        run: |
+          mkdir -p android/app/src/main/res/drawable-xhdpi
+          cp branding/*.png android/app/src/main/res/drawable-xhdpi/
+          python3 - <<'PY'
+          import xml.etree.ElementTree as ET
+          ns = 'http://schemas.android.com/apk/res/android'
+          ET.register_namespace('android', ns)
+          def a(key): return '{' + ns + '}' + key
+          p = 'android/app/src/main/AndroidManifest.xml'
+          tree = ET.parse(p)
+          root = tree.getroot()
+          app = root.find('application')
+          def ensure(tag, name, **extra):
+              element = next((e for e in root.findall(tag) if e.get(a('name')) == name), None)
+              if element is None:
+                  element = ET.Element(tag, {a('name'): name})
+                  root.insert(0, element)
+              for key, value in extra.items():
+                  element.set(a(key), value)
+          for permission in ['INTERNET', 'ACCESS_NETWORK_STATE']:
+              ensure('uses-permission', 'android.permission.' + permission)
+          for feature in ['android.software.leanback', 'android.hardware.touchscreen']:
+              ensure('uses-feature', feature, required='false')
+          for key, value in {
+              'label': 'IPTV IL Next',
+              'banner': '@drawable/tv_banner',
+              'icon': '@drawable/iptv_icon',
+              'supportsRtl': 'true',
+              'allowBackup': 'false',
+              'usesCleartextTraffic': 'true',
+          }.items():
+              app.set(a(key), value)
+          for intent in app.findall('activity/intent-filter'):
+              names = [c.get(a('name')) for c in intent.findall('category')]
+              if 'android.intent.category.LAUNCHER' in names and 'android.intent.category.LEANBACK_LAUNCHER' not in names:
+                  ET.SubElement(intent, 'category', {a('name'): 'android.intent.category.LEANBACK_LAUNCHER'})
+          tree.write(p, encoding='utf-8', xml_declaration=True)
+          PY
+
+      - name: Analyze, test and build
+        working-directory: app
+        run: |
+          flutter pub get
+          flutter analyze --no-fatal-infos --no-fatal-warnings
+          flutter test
+          flutter build apk --release --build-name=5.0.0 --build-number=500 --dart-define=APP_VERSION=5.0.0
+
+      - name: Verify and package APK
+        run: |
+          set -euo pipefail
+          SDK="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
+          test -n "$SDK"
+          APKSIGNER="$(find "$SDK/build-tools" -type f -name apksigner | sort -V | tail -1)"
+          test -x "$APKSIGNER"
+          mkdir -p release
+          APK=release/IPTV-IL-Next-v5.0.0-TEST.apk
+          cp app/build/app/outputs/flutter-apk/app-release.apk "$APK"
+          "$APKSIGNER" verify --verbose --print-certs "$APK"
+          "$(dirname "$APKSIGNER")/aapt" dump badging "$APK" > "$RUNNER_TEMP/next-badging.txt"
+          grep -F "package: name='com.iptvil.next' versionCode='500' versionName='5.0.0'" "$RUNNER_TEMP/next-badging.txt"
+          sha256sum "$APK"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: IPTV-IL-Next-v5.0.0-TEST
+          path: release/*.apk
+          if-no-files-found: error
