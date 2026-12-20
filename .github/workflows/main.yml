@@ -1,11 +1,11 @@
-name: Build IPTV IL Next APK
+name: Build IPTV IL Next APK - EPG Diagnostic
 
 on:
   workflow_dispatch:
   push:
     branches: [main]
     paths:
-      - 'IPTV-IL-Next-5.0.0-source.zip'
+      - 'IPTV-IL-Next-5.0.0-EPG-DIAG-source.zip'
       - '.github/workflows/main.yml'
 
 permissions:
@@ -16,7 +16,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 35
     env:
-      SOURCE_ZIP: IPTV-IL-Next-5.0.0-source.zip
+      SOURCE_ZIP: IPTV-IL-Next-5.0.0-EPG-DIAG-source.zip
 
     steps:
       - uses: actions/checkout@v6.0.3
@@ -37,7 +37,7 @@ jobs:
       - name: Verify ZIP and create Android project
         run: |
           set -euo pipefail
-          echo "61bb8ca9548e82768e265fc726db41fb1f6785b62d07ed7bae10ea7438343080  $SOURCE_ZIP" | sha256sum -c -
+          echo "782d9e993f6114a7ba7595ce45e3949513ccab31bf932692c2d88a14b28b896f  $SOURCE_ZIP" | sha256sum -c -
           flutter create --platforms=android --org com.iptvil --project-name next --no-pub app
           rm -rf app/lib app/test
           unzip -o "$SOURCE_ZIP" 'lib/*' 'test/*' 'branding/*' pubspec.yaml -d app
@@ -64,7 +64,7 @@ jobs:
               for key, value in extra.items():
                   element.set(a(key), value)
           for permission in ['INTERNET', 'ACCESS_NETWORK_STATE']:
-              ensure('uses-permission', 'android.permission.' + permission)
+              ensure('uses-permission', permission)
           for feature in ['android.software.leanback', 'android.hardware.touchscreen']:
               ensure('uses-feature', feature, required='false')
           for key, value in {
@@ -89,7 +89,7 @@ jobs:
           flutter pub get
           flutter analyze --no-fatal-infos --no-fatal-warnings
           flutter test
-          flutter build apk --release --build-name=5.0.0 --build-number=500 --dart-define=APP_VERSION=5.0.0
+          flutter build apk --release --build-name=5.0.0 --build-number=501 --dart-define=APP_VERSION=5.0.0 --dart-define=EPG_DIAGNOSTICS=true
 
       - name: Verify and package APK
         run: |
@@ -99,15 +99,15 @@ jobs:
           APKSIGNER="$(find "$SDK/build-tools" -type f -name apksigner | sort -V | tail -1)"
           test -x "$APKSIGNER"
           mkdir -p release
-          APK=release/IPTV-IL-Next-v5.0.0-TEST.apk
+          APK=release/IPTV-IL-Next-v5.0.0-EPG-DIAG.apk
           cp app/build/app/outputs/flutter-apk/app-release.apk "$APK"
           "$APKSIGNER" verify --verbose --print-certs "$APK"
           "$(dirname "$APKSIGNER")/aapt" dump badging "$APK" > "$RUNNER_TEMP/next-badging.txt"
-          grep -F "package: name='com.iptvil.next' versionCode='500' versionName='5.0.0'" "$RUNNER_TEMP/next-badging.txt"
+          grep -F "package: name='com.iptvil.next' versionCode='501' versionName='5.0.0'" "$RUNNER_TEMP/next-badging.txt"
           sha256sum "$APK"
 
       - uses: actions/upload-artifact@v4
         with:
-          name: IPTV-IL-Next-v5.0.0-TEST
+          name: IPTV-IL-Next-v5.0.0-EPG-DIAG
           path: release/*.apk
           if-no-files-found: error
